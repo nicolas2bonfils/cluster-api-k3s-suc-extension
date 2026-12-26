@@ -132,7 +132,9 @@ func BuildPlan(s PlanSettings, machineName string, node *corev1.Node, version, h
 			"image":   s.ConfigImage,
 			"command": []any{"sh", "-c"},
 			"args":    []any{writeFilesScript},
-			"env":     []any{map[string]any{"name": "RESTART", "value": fmt.Sprint(restart)}},
+			// SUC's container spec names the variables envs, not env: an env
+			// field is pruned by the API server and RESTART would stay unset.
+			"envs": []any{map[string]any{"name": "RESTART", "value": fmt.Sprint(restart)}},
 		}
 	}
 	spec := map[string]any{

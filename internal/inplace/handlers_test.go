@@ -400,7 +400,7 @@ func TestUpdateMachineVersionAndFiles(t *testing.T) {
 	if img, _, _ := unstructured.NestedString(plan.Object, "spec", "prepare", "image"); img != settings.ConfigImage {
 		t.Errorf("the drop-ins are written in the prepare step, got %q", img)
 	}
-	if env, _, _ := unstructured.NestedSlice(plan.Object, "spec", "prepare", "env"); len(env) != 1 || env[0].(map[string]any)["value"] != "false" {
+	if env, _, _ := unstructured.NestedSlice(plan.Object, "spec", "prepare", "envs"); len(env) != 1 || env[0].(map[string]any)["value"] != "false" {
 		t.Errorf("the prepare step must not restart k3s, got %+v", env)
 	}
 	hash := DesiredHash(newVersion, desiredFiles)
@@ -440,7 +440,7 @@ func TestUpdateMachineFilesOnly(t *testing.T) {
 	if img, _, _ := unstructured.NestedString(plan.Object, "spec", "upgrade", "image"); img != settings.ConfigImage {
 		t.Errorf("drop-ins only: the upgrade step writes them, got %q", img)
 	}
-	if env, _, _ := unstructured.NestedSlice(plan.Object, "spec", "upgrade", "env"); len(env) != 1 || env[0].(map[string]any)["value"] != "true" {
+	if env, _, _ := unstructured.NestedSlice(plan.Object, "spec", "upgrade", "envs"); len(env) != 1 || env[0].(map[string]any)["value"] != "true" {
 		t.Errorf("drop-ins only: the step restarts k3s, got %+v", env)
 	}
 }
@@ -621,4 +621,25 @@ func keys(data map[string][]byte) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+// The API server prunes the fields a Plan's container spec does not declare
+// (upgrade.cattle.io/v1, system-upgrade-controller): a misnamed field is
+// silently lost, as `env` was for RESTART (SUC names it `envs`).
+func TestPlanStepsUseOnlySUCContainerFields(t *testing.T) {
+	allowed := map[string]bool{"image": true, "command": true, "args": true, "envs": true, "envFrom": true, "securityContext": true, "volumes": true}
+	for _, versionChange := range []bool{false, true} {
+		plan := BuildPlan(settings, "m", node(newVersion, corev1.ConditionTrue), newVersion, "h", versionChange)
+		for _, step := range []string{"prepare", "upgrade"} {
+			fields, found, _ := unstructured.NestedMap(plan.Object, "spec", step)
+			if !found {
+				continue
+			}
+			for k := range fields {
+				if !allowed[k] {
+					t.Errorf("versionChange=%v: %s.%s is not a field of SUC's container spec", versionChange, step, k)
+				}
+			}
+		}
+	}
 }
