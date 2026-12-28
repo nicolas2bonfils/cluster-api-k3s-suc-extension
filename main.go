@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
@@ -14,11 +15,12 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/tools/clientcmd"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	runtimecatalog "sigs.k8s.io/cluster-api/api/runtime/catalog"
 	runtimehooksv1 "sigs.k8s.io/cluster-api/api/runtime/hooks/v1alpha1"
-	"sigs.k8s.io/cluster-api/controllers/remote"
-	"sigs.k8s.io/cluster-api/exp/runtime/server"
+	"sigs.k8s.io/cluster-api/util/kubeconfig"
+	"sigs.k8s.io/cluster-api/utils/runtimesdk/server"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
@@ -89,10 +91,15 @@ func main() {
 		Workload: func(ctx context.Context, cluster types.NamespacedName) (client.Client, error) {
 			// A fresh client per call: calls are rare and the workload API
 			// restarts during the upgrade.
-			cfg, err := remote.RESTConfig(ctx, name, reader, cluster)
+			kubeConfig, err := kubeconfig.FromSecret(ctx, reader, cluster)
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf("get kubeconfig of Cluster %s: %w", cluster, err)
 			}
+			cfg, err := clientcmd.RESTConfigFromKubeConfig(kubeConfig)
+			if err != nil {
+				return nil, fmt.Errorf("read kubeconfig of Cluster %s: %w", cluster, err)
+			}
+			cfg.UserAgent = name
 			cfg.Timeout = 10 * time.Second
 			return client.New(cfg, client.Options{Scheme: scheme})
 		},
